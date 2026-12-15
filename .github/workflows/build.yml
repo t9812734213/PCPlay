@@ -1,0 +1,49 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Create signing key (once)
+        run: |
+          if [ ! -f app/stable.keystore ]; then
+            keytool -genkeypair -keystore app/stable.keystore -storetype PKCS12 \
+              -storepass android -keypass android -alias stable \
+              -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=PCPlay"
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add app/stable.keystore
+            git commit -m "Add signing key"
+            git push
+          fi
+
+      - name: Install Gradle 8.9
+        run: |
+          curl -sSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o gradle.zip
+          unzip -q gradle.zip -d "$HOME"
+          echo "$HOME/gradle-8.9/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare Android SDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;34.0.0" > /dev/null || true
+
+      - name: Build
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: PCPlay-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
