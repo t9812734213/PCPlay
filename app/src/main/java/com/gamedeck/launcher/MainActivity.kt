@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -331,6 +332,8 @@ fun PcPlayApp() {
     val scope = rememberCoroutineScope()
     var games by remember { mutableStateOf(loadLibrary(prefs)) }
     var loading by remember { mutableStateOf(false) }
+    var engineBusy by remember { mutableStateOf(false) }
+    var engineProgress by remember { mutableIntStateOf(0) }
     var selected by remember {
         mutableIntStateOf(prefs.getInt("selected", 0).coerceIn(0, maxOf(0, games.size - 1)))
     }
@@ -380,6 +383,41 @@ fun PcPlayApp() {
         else merged.indexOfFirst { it.exe == currentExe }.coerceAtLeast(0)
         saveLibrary(prefs, merged)
         Toast.makeText(ctx, "Добавлено игр: ${fresh.size}", Toast.LENGTH_SHORT).show()
+    }
+
+    fun ensureEngineThen(action: () -> Unit) {
+        if (isEngineInstalled(ctx)) {
+            action()
+            return
+        }
+        scope.launch {
+            engineBusy = true
+            engineProgress = 0
+            val apk = withContext(Dispatchers.IO) {
+                try {
+                    downloadEngine(ctx) { p -> engineProgress = p }
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            engineBusy = false
+            if (apk == null) {
+                Toast.makeText(
+                    ctx,
+                    "Не удалось скачать движок. Проверь интернет",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                Toast.makeText(
+                    ctx,
+                    "Подтверди установку, потом вернись и нажми «Играть»",
+                    Toast.LENGTH_LONG
+                ).show()
+                if (!installApk(ctx, apk)) {
+                    Toast.makeText(ctx, "Не удалось открыть установщик", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     val picker = rememberLauncherForActivityResult(
@@ -434,7 +472,7 @@ fun PcPlayApp() {
                         }
                     }
                     Row {
-                        TextButton(onClick = { importGn() }) {
+                        TextButton(onClick = { ensureEngineThen { importGn() } }) {
                             Text("Из GameNative", color = Color.White)
                         }
                         TextButton(onClick = { picker.launch(null) }) {
@@ -505,7 +543,7 @@ fun PcPlayApp() {
                     ) {
                         Button(
                             enabled = current != null,
-                            onClick = { playGame(ctx, current) }
+                            onClick = { ensureEngineThen { playGame(ctx, current) } }
                         ) { Text("▶  Играть") }
                         TextButton(
                             enabled = current != null,
@@ -522,6 +560,15 @@ fun PcPlayApp() {
                     }
                 }
             }
+        }
+
+        if (engineBusy) {
+            AlertDialog(
+                onDismissRequest = {},
+                confirmButton = {},
+                title = { Text("Скачиваю движок GameNative") },
+                text = { Text("Готово: $engineProgress%") }
+            )
         }
     }
 }
